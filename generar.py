@@ -20,6 +20,8 @@ variable de entorno KOMMO_TOKEN (NUNCA se escribe en el código ni en el HTML).
 """
 
 import os, sys, json, time, re, argparse, calendar, datetime, shutil
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ventas_panel   # 🤝 cierres y montos salen del panel de pedidos
 from collections import defaultdict
 from urllib import request as _rq, parse as _ps, error as _er
 
@@ -1095,6 +1097,7 @@ def build_panel_data(cur, prev, stage_map, user_map, events, source_field_id, co
     archives = build_archives()
 
     return {
+        "ym": f"{YEAR}-{MONTH:02d}",
         "month": MESES[MONTH], "year": YEAR, "prevMonth": MESES[pmo],
         "curDay": CURDAY, "daysInMonth": DIM,
         "updated": now.strftime("%d/%m %H:%M"),
@@ -1768,12 +1771,21 @@ def main():
     print("  📣 anuncios…")
     try:
         pd["anuncios"] = build_anuncios(cur, won, cur + prev + won_pool, user_map)
+        pd["anuncios"]["nom"] = ANUNCIOS             # para ponerle nombre a las ventas del panel (ventas_panel)
         print(f"     → {pd['anuncios']['ventas'] - pd['anuncios']['sin']['ventas']} de {pd['anuncios']['ventas']} ventas con su anuncio")
     except Exception as ex:
         pd["anuncios"] = None                       # la tarjeta no sale: nunca un cuadro en 0 por un error
         print(f"   ⚠ no se pudieron armar los anuncios: {ex}", file=sys.stderr)
     print("  📈 armando historia mensual…")
     pd = build_history(pd)
+    # 🤝 (23/12, dueño: «debe coincidir») cierres y montos = los del panel de pedidos. Después de todo lo de Kommo y antes del resumen.
+    print("  🤝 ventas del panel de pedidos…")
+    try:
+        _T = ventas_panel.pedir()
+        _ok = ventas_panel.aplicar(pd, _T, "suena")
+        print(f"     → {pd['global']['cierres']} cierres del panel" if _ok else "     ⚠ el panel no contestó: quedan los cierres de Kommo (la página los vuelve a pedir al abrirla)")
+    except Exception as ex:
+        print(f"   ⚠ no se pudieron traer las ventas del panel ({type(ex).__name__}): quedan los cierres de Kommo", file=sys.stderr)
     print("  📲 armando resumen WhatsApp…")
     pd = build_wsp(pd)
     if ARGS.bake_ai:

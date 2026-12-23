@@ -1712,6 +1712,7 @@ function(a,b,c){if(!Vd(b))throw Error(m(200));return Wd(null,a,b,!1,c)};Q.unmoun
 })();
 
 </script>
+<script src="ventas-panel.js?v=1"></script>
 <script>
 /* === DATOS DEL MES (window.PANEL_DATA) — generar.py reemplaza este bloque === */
 __PANEL_DATA__
@@ -4364,7 +4365,7 @@ function AnunciosCard() {
         (() => { const r = A.items.filter(a => !(a.ventas || a.leads >= 5)); return r.length ? fila("otros", "Otros " + r.length + (r.length === 1 ? " anuncio" : " anuncios"), "sin ventas y con pocos leads", 0, r.reduce((s, a) => s + a.leads, 0), "0%", 0, true) : null; })(),
         fila("sin", "Sin anuncio guardado", "", A.sin.ventas, A.sin.leads, "", A.sin.bs, true))),
       e("div", { style: { marginTop: 10, fontSize: ".7rem", color: "var(--faint)", lineHeight: 1.5 } },
-        "Cierre = de cada 100 leads que entraron este mes por ese anuncio, cuántos compraron este mes. Las ventas también cuentan clientes que escribieron en meses anteriores. Es lo que está en Kommo con «Fecha contrato»: una venta que no pasó por Kommo no aparece acá.")));
+        "Ventas = las vendidas del mes en el panel de pedidos (entregadas y por entregar), las mismas de «Anuncios» de Proyección. Cierre = ventas por cada 100 leads que entraron este mes por ese anuncio; hay ventas de clientes que escribieron en meses anteriores.")));
 }
 function ViewResumen() {
   const G = D.global;
@@ -4432,7 +4433,7 @@ function ViewResumen() {
     ico: "conversion",
     color: c.carry ? "#7A5AF0" : c.cls === "green" ? "#159A57" : c.cls === "red" ? "#DC4046" : "#2E6FE0",
     totalTxt: c.carry ? c.cierres + " cierres" : fmtInt(c.leads) + " leads · " + c.cierres + " cierres",
-    desc: c.carry ? "Cierres de este mes cuyo lead entr\xF3 en meses anteriores. La barra es el n\xFAmero de cierres por vendedora." : "Vendedoras responsables de los leads del canal “" + c.name + "”. La barra es el volumen de leads; a la derecha, leads y cierres (✓).",
+    desc: c.panel ? "Ventas del panel de pedidos ya entregadas o facturadas que en Kommo no figuran como compradas (casi todas de tienda). Con ellas, los canales suman los cierres del mes. La barra es el número de cierres por vendedor." : c.carry ? "Cierres de este mes cuyo lead entr\xF3 en meses anteriores. La barra es el n\xFAmero de cierres por vendedora." : "Vendedoras responsables de los leads del canal “" + c.name + "”. La barra es el volumen de leads; a la derecha, leads y cierres (✓).",
     rows: (c.byV || []).map(b => {
       const tv = D.team.find(t => t.name === b.name);
       return {
@@ -4444,7 +4445,7 @@ function ViewResumen() {
         valTxt: c.carry ? b.cierres + " cierres" : fmtInt(b.leads) + " (" + b.cierres + "✓)"
       };
     }),
-    extraTitle: c.carry ? "Por canal" : undefined,
+    extraTitle: c.carry && !c.panel ? "Por canal" : undefined,
     extraRows: c.carry ? (c.byCh || []).map(b => ({
       name: b.name,
       label: b.name,
@@ -4454,7 +4455,7 @@ function ViewResumen() {
       valNum: b.cierres,
       valTxt: b.cierres + " cierres"
     })) : undefined,
-    extra2Title: c.carry ? "Por tipo de carga" : undefined,
+    extra2Title: c.carry && !c.panel ? "Por tipo de carga" : undefined,
     extra2Rows: c.carry ? (c.byOrigen || []).map(b => ({
       name: b.name,
       label: b.name,
@@ -4466,7 +4467,7 @@ function ViewResumen() {
     })) : undefined
   });
   // ── Rendimiento de origen: reparto de los cierres del mes (base = G.cierres) ──
-  const carryRow = (D.channels || []).find(c => c.carry);
+  const carryRow = (D.channels || []).find(c => c.carry && !c.panel);
   const mesesAnt = carryRow ? carryRow.cierres : 0;
   const FALLBACK = ["Carga manual vendedora", "Autom\xe1tico (bot)"];
   const sinCanal = (D.channels || []).filter(c => !c.carry && FALLBACK.indexOf(c.name) >= 0).reduce((s, c) => s + (c.cierres || 0), 0);
@@ -4517,7 +4518,7 @@ function ViewResumen() {
     className: "num"
   }, fmtMoney(G.pipeline)), " pipeline")), /*#__PURE__*/React.createElement("p", {
     className: "rhero-sub"
-  }, "Actualizado ", D.updated, " \xB7 datos en vivo desde Kommo. El an\xE1lisis del mes vive en la pesta\xF1a de inteligencia."), /*#__PURE__*/React.createElement("button", {
+  }, D.ventasHora ? "Ventas y montos: del panel de pedidos, los mismos \xB7 Leads de Kommo: " + D.updated + ". El an" : "Actualizado " + D.updated + " \xB7 datos en vivo desde Kommo. El an", "\xE1lisis del mes vive en la pesta\xF1a de inteligencia."), /*#__PURE__*/React.createElement("button", {
     className: "btn pri diag2-cta",
     onClick: () => window.__go("analisis")
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -9774,7 +9775,13 @@ REGLAS ANTI-REPETICIÓN: NO menciones los totales globales (leads, conversión g
 })();
 
 /* ===== render ===== */
-ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(window.Panel));
+const __raiz = ReactDOM.createRoot(document.getElementById("root"));
+__raiz.render(React.createElement(window.Panel));
+/* 🤝 (23/12, dueño: «debe coincidir») al abrir, las ventas de AHORA del panel de pedidos (ventas-panel.js). Redibuja solo si cambió algo. */
+(() => {
+  const firma = () => JSON.stringify([D.global, D.team.map(t => [t.name, t.cierres, t.value, t.pipeline]), D.anuncios && D.anuncios.ventas]), antes = firma();
+  if (window.ventasPanel) window.ventasPanel.vivo("suena", () => { if (firma() !== antes) __raiz.render(React.createElement(window.Panel, { key: "vivo" })); });
+})();
 </script>
 </body>
 </html>
