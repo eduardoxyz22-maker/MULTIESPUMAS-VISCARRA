@@ -71,6 +71,7 @@ Tarjeta «¿De qué anuncio vienen las ventas?» en el Resumen (`AnunciosCard`, 
 - ⚠️ Manda el **número** del anuncio (campo de sistema `META_AD_ID`), no el texto «Anuncio Origen» del flujo de Kommo (tenía dos nombres cambiados). El
   nombre sale de `ANUNCIOS` (Meta Ads); la MISMA lista está en `ANV_NOMBRES` de `pedidos.html` (repo MULTIESPUMAS): un anuncio nuevo va en las dos.
 - Las ventas son las del dashboard (`won`). Sin anuncio en su lead, vale el de otro lead del mismo contacto, solo si entró antes de la venta.
+- 🙈 La tarjeta «Productos vendidos» se sacó del Resumen (dueño, 23/12: *«ya no me sirve, lo tenemos en el panel»*); los datos (`productos`) se siguen armando.
 - Kommo guarda el número desde la semana del 02/11/2026. Página PÚBLICA: nunca un cliente. `python3 tests/test_anuncios.py` (10).
 
 ## Para actualizar manualmente
