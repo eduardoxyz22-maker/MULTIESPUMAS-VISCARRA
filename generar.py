@@ -216,6 +216,136 @@ def detect_channel(lead, source_field_id):
             return ch
     return "Automático (bot)" if lead.get("created_by") == 0 else "Carga manual vendedora"
 
+# ─────────────────────────────────────────────────────────────────────────────
+#  📣 DE QUÉ ANUNCIO DE META VIENEN LOS LEADS Y LAS VENTAS (23/12/2026)
+#  El dueño: «para que el panel refleje de dónde vienen las compras o qué anuncio… verlo acá también».
+#  Kommo guarda solo, en el lead, el NÚMERO del anuncio (campo de sistema META_AD_ID) cuando el cliente escribe desde el anuncio.
+#  · Manda el NÚMERO y no el texto «Anuncio Origen» del flujo de Kommo (el 23/12 tenía dos nombres cambiados). El nombre sale de
+#    ANUNCIOS (Meta Ads, cuenta 3475940726049285; la misma lista que ANV_NOMBRES de pedidos.html en el repo MULTIESPUMAS). Un anuncio
+#    nuevo usa el texto del flujo y, si no está, «Anuncio nuevo …1234»: agregarlo acá y en pedidos.html.
+#  · Las ventas son las MISMAS del dashboard (`won`: COMPRO con «Fecha contrato» del mes): las filas suman los cierres del mes. Si el
+#    lead de la venta no trae anuncio, vale el de otro lead del MISMO contacto que entró antes de la venta. No hace consultas nuevas.
+#  · Esta página es PÚBLICA: solo cantidades y montos por anuncio, nunca un cliente.
+# ─────────────────────────────────────────────────────────────────────────────
+ANUNCIOS = {
+    "120243930013970262": "AdReel: Top 3 Colchones Sueña",
+    "120243384870690262": "AdReel: Tamaño colchones Sueña",
+    "120241402659340262": "AdReel: Solo tengo 10bs",
+    "120251285711070262": "AdPost: El descanso que soñabas",
+    "120251285357510262": "AdReel: Combos de ensueño",
+    "120251285357530262": "AdPost: Soñar no cuesta tanto",
+    "120251457618530262": "AdPost: Soñar no cuesta tanto v2",
+    "120251285853020262": "AdReel: El descanso que querés",
+    "120251458343600262": "AdReel: El descanso que querés",
+    "120251286530520262": "AdReel: El colchón que soñabas",
+    "120251458343620262": "AdPost: No estás soñando",
+    "120251459556210262": "AdPost: Los buenos sueños vienen a mitad de precio",
+    "120251459674220262": "AdSec: Que no se te pase el sueño",
+    "120251459796920262": "AdReel: Vos elegís como soñar",
+    "120250505859320262": "AdReel: Presentación gama Lite",
+    "120250485572740262": "AdPost: Buscar un colchón sin gastar de más",
+    "120250983905960262": "AdPost: Renovar con un presupuesto ajustado",
+    "120250982919510262": "AdSec: Conoce la línea LITE",
+    "120250672071200262": "AdReel: El combo que pidió el cuerpo y el bolsillo",
+    "120250806707940262": "AdSec: Promo sustos que dan gusto",
+    "120250984374460262": "AdReel: Precios de terror",
+    "120234114697720262": "AdPost: Precios de terror",
+    "120251018335070262": "AdSec: Podes disfrazarlo",
+    "120251018335080262": "AdReel: Cosas que de verdad dan miedo",
+    "120250984671960262": "AdReel: El secreto de dormir bien",
+    "120250806283250262": "AdReel: Levantarse con dolor de espalda",
+    "120250806495170262": "AdReel: Combos de terror",
+    "120235507342990262": "AdReel: Top 3 Mejores Colchones",
+    "120250135625260262": "AdPost: Últimos días Semi-ortopédico",
+    "120251728345090262": "AdPost: Carta navideña",
+    "120251728549210262": "AdReel: Si tu colchón ya se hunde",
+    "120251723081080262": "AdReel: La calor no existe",
+    "120251826435710262": "AdReel: La calor no existe",
+    "120251645589490262": "AdReel: En Santa Cruz no pues",
+    "120251727906960262": "AdReel: En Santa Cruz no pues",
+    "120251826435750262": "AdReel: En Santa Cruz no pues",
+    "120251646097160262": "AdPost: Dormí fresco esta navidad",
+    "120251727917090262": "AdPost: Dormí fresco esta navidad",
+    "120251826435740262": "AdPost: Dormí fresco esta navidad",
+    "120251727495210262": "AdSec: Papá Noel llegó a Santa Cruz",
+    "120251826435730262": "AdSec: Papá Noel llegó a Santa Cruz",
+    "120251725299600262": "AdReel: ¿Qué querés de regalo esta Navidad?",
+    "120251826435720262": "AdReel: ¿Qué querés de regalo esta Navidad?",
+}
+
+
+def anuncio_de(lead):
+    """(número, texto de «Anuncio Origen») del lead; ("", "") si no vino de un anuncio."""
+    ad = nom = ""
+    for cf in (lead.get("custom_fields_values") or []):
+        v = str(((cf.get("values") or [{}])[0] or {}).get("value") or "").strip()
+        if not v:
+            continue
+        if cf.get("field_code") == "META_AD_ID":
+            if re.fullmatch(r"\d{8,25}", v):
+                ad = v
+        elif str(cf.get("field_name") or "").strip().lower() == "anuncio origen":
+            nom = v[:80]
+    return ad, nom
+
+
+def anuncio_nombre(ad, nom):
+    if ad in ANUNCIOS:
+        return ANUNCIOS[ad]
+    return nom if nom and nom.lower() != "otro anuncio" else "Anuncio nuevo …" + ad[-8:]
+
+
+def build_anuncios(cur, won, pool, user_map):
+    """Leads del mes y ventas del mes por anuncio. Junta los anuncios que se llaman igual (el mismo aviso en dos conjuntos)."""
+    por_ct = defaultdict(list)                 # contacto -> [(creado, número, texto)] de todos sus leads con anuncio
+    for ld in {l.get("id"): l for l in pool}.values():
+        ad, nom = anuncio_de(ld)
+        if ad:
+            for c in ((ld.get("_embedded") or {}).get("contacts") or []):
+                por_ct[c.get("id")].append((ld.get("created_at") or 0, ad, nom))
+
+    def quien(ld):
+        raw = user_map.get(ld.get("responsible_user_id")) or ""
+        return raw.split(" - ", 1)[0].strip()
+
+    filas = {}
+    def fila(n):
+        return filas.setdefault(n, {"ads": set(), "leads": 0, "ventas": 0, "delMes": 0, "bs": 0, "v": defaultdict(lambda: [0, 0])})
+    sin = {"leads": 0, "ventas": 0, "bs": 0}
+    ids = {l.get("id") for l in cur}
+    for ld in cur:
+        ad, nom = anuncio_de(ld)
+        if not ad:
+            sin["leads"] += 1
+            continue
+        f = fila(anuncio_nombre(ad, nom)); f["ads"].add(ad); f["leads"] += 1
+        if quien(ld):
+            f["v"][quien(ld)][0] += 1
+    for ld in won:
+        ad, nom = anuncio_de(ld)
+        if not ad:
+            tope = (ld.get("_contract_ts") or ld.get("created_at") or 0) + 86400
+            cand = [x for c in ((ld.get("_embedded") or {}).get("contacts") or []) for x in por_ct.get(c.get("id"), []) if x[0] <= tope]
+            if cand:
+                _, ad, nom = max(cand)
+        bs = ld.get("price") or 0
+        if not ad:
+            sin["ventas"] += 1; sin["bs"] += bs
+            continue
+        f = fila(anuncio_nombre(ad, nom)); f["ads"].add(ad); f["ventas"] += 1; f["bs"] += bs
+        if ld.get("id") in ids:
+            f["delMes"] += 1
+        if quien(ld):
+            f["v"][quien(ld)][1] += 1
+    items = [{"name": n, "ads": len(f["ads"]), "leads": f["leads"], "ventas": f["ventas"], "bs": round(f["bs"]),
+              "conv": round(f["delMes"] / f["leads"] * 100, 1) if f["leads"] else 0,
+              "byV": sorted(({"name": k, "leads": a, "ventas": b} for k, (a, b) in f["v"].items()), key=lambda r: (-r["ventas"], -r["leads"]))}
+             for n, f in filas.items()]
+    items.sort(key=lambda r: (-r["ventas"], -r["bs"], -r["leads"]))
+    return {"items": items, "sin": {"leads": sin["leads"], "ventas": sin["ventas"], "bs": round(sin["bs"])},
+            "leads": len(cur), "ventas": len(won), "bs": round(sum((l.get("price") or 0) for l in won))}
+
+
 def detect_suc(vname, lead):
     # Viscarra: la sucursal es un campo select POR-LEAD ("Sucursal"), no un tag ni sufijo.
     for cf in (lead.get("custom_fields_values") or []):
@@ -1635,6 +1765,13 @@ def main():
     except Exception as ex:
         pd["productos"] = {"total": 0, "conProducto": 0, "sinProducto": 0, "items": []}
         print(f"   ⚠ no se pudo armar productos: {ex}", file=sys.stderr)
+    print("  📣 anuncios…")
+    try:
+        pd["anuncios"] = build_anuncios(cur, won, cur + prev + won_pool, user_map)
+        print(f"     → {pd['anuncios']['ventas'] - pd['anuncios']['sin']['ventas']} de {pd['anuncios']['ventas']} ventas con su anuncio")
+    except Exception as ex:
+        pd["anuncios"] = None                       # la tarjeta no sale: nunca un cuadro en 0 por un error
+        print(f"   ⚠ no se pudieron armar los anuncios: {ex}", file=sys.stderr)
     print("  📈 armando historia mensual…")
     pd = build_history(pd)
     print("  📲 armando resumen WhatsApp…")

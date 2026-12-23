@@ -4320,6 +4320,52 @@ function WspCard() {
     }
   }, ok ? "✓ Copiado — pegalo en WhatsApp" : "📋 Copiar resumen")));
 }
+/* 📣 (23/12) De qué anuncio de Meta vienen los leads y las ventas del mes (`D.anuncios`, build_anuncios de generar.py). Solo mira. */
+function AnunciosCard() {
+  const A = D.anuncios;
+  if (!A || !A.items || !A.items.length) return null;
+  const e = React.createElement;
+  const fmtInt = n => (Number(n) || 0).toLocaleString("es-BO");
+  const con = A.ventas - A.sin.ventas, conBs = A.bs - A.sin.bs;
+  const max = Math.max(1, ...A.items.map(x => x.ventas));
+  const det = a => ({
+    title: "📣 " + a.name, ico: "conversion", color: "#2E6FE0",
+    totalTxt: fmtInt(a.ventas) + (a.ventas === 1 ? " venta" : " ventas"),
+    desc: "Leads que entraron este mes por este anuncio y ventas del mes, por vendedor.",
+    rows: (a.byV || []).map(b => {
+      const tv = D.team.find(x => x.name === b.name);
+      return { name: b.name, suc: tv ? tv.suc : "", color: tv ? tv.color : "#808A96",
+        ini: tv ? tv.ini : b.name.split(" ").slice(0, 2).map(w => w[0] || "").join("").toUpperCase(),
+        valNum: b.ventas, valTxt: fmtInt(b.ventas) + (b.ventas === 1 ? " venta" : " ventas") + " · " + fmtInt(b.leads) + " leads" };
+    })
+  });
+  const num = (v, s) => e("span", { className: "num", style: Object.assign({ textAlign: "right", fontSize: ".84rem", fontWeight: 700, whiteSpace: "nowrap" }, s) }, v);
+  const cols = "minmax(150px,1fr) 58px 58px 58px 96px";
+  const fila = (k, nom, sub, ventas, leads, conv, bs, gris, click) => e("div", {
+    key: k, className: click ? "clickable" : undefined, onClick: click || undefined, title: click ? "Ver por vendedor" : undefined,
+    role: click ? "button" : undefined, tabIndex: click ? 0 : undefined,
+    onKeyDown: click ? ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); click(); } } : undefined,
+    style: { display: "grid", gridTemplateColumns: cols, gap: 10, alignItems: "center", padding: "9px 0", borderTop: "1px solid var(--line2)", color: gris ? "var(--muted)" : undefined }
+  }, e("div", { style: { minWidth: 0 } },
+      e("div", { style: { fontSize: ".82rem", fontWeight: gris ? 500 : 650, overflowWrap: "anywhere" } }, nom, sub ? e("span", { style: { fontSize: ".68rem", color: "var(--faint)", fontWeight: 400, marginLeft: 6 } }, sub) : null),
+      gris ? null : e("div", { className: "meter", style: { height: 6, marginTop: 5 } }, e("i", { style: { width: Math.max(ventas ? 3 : 0, Math.round(ventas / max * 100)) + "%", background: "var(--brand)" } }))),
+    num(fmtInt(ventas), { fontWeight: 800 }), num(fmtInt(leads)), num(conv), num(fmtMoney(bs)));
+  const cab = x => e("span", { key: x, style: { fontSize: ".64rem", color: "var(--faint)", fontWeight: 700, textAlign: x === "Anuncio" ? "left" : "right", textTransform: "uppercase", letterSpacing: ".04em" } }, x);
+  return e("div", { id: "anuncios-card" },
+    e(SectionHead, { eb: "Anuncios de Meta", h3: "\u00bfDe qué anuncio vienen las ventas? — " + D.month + " " + D.year,
+      p: "Los leads que entraron este mes y las ventas del mes, por anuncio. Clic en un anuncio para verlo por vendedor." }),
+    e("div", { className: "card" },
+      e("div", { style: { display: "flex", gap: "8px 22px", flexWrap: "wrap", alignItems: "baseline", marginBottom: 12 } },
+        e("b", { className: "num", style: { fontSize: "1.9rem", fontWeight: 800, letterSpacing: "-1px" } }, fmtInt(con), " de ", fmtInt(A.ventas)),
+        e("span", { style: { fontSize: ".78rem", color: "var(--muted)" } }, "ventas del mes con su anuncio · ", e("b", { className: "num" }, fmtMoney(conBs)), " de ", fmtMoney(A.bs))),
+      e("div", { style: { overflowX: "auto" } }, e("div", { style: { minWidth: 460 } },
+        e("div", { style: { display: "grid", gridTemplateColumns: cols, gap: 10, paddingBottom: 7 } }, ["Anuncio", "Ventas", "Leads", "Cierre", "Vendido"].map(cab)),
+        A.items.filter(a => a.ventas || a.leads >= 5).map((a, i) => fila(i, a.name, a.ads > 1 ? a.ads + " anuncios con este nombre" : "", a.ventas, a.leads, a.leads ? a.conv + "%" : "—", a.bs, false, () => window.__kpiDetail && window.__kpiDetail(det(a)))),
+        (() => { const r = A.items.filter(a => !(a.ventas || a.leads >= 5)); return r.length ? fila("otros", "Otros " + r.length + (r.length === 1 ? " anuncio" : " anuncios"), "sin ventas y con pocos leads", 0, r.reduce((s, a) => s + a.leads, 0), "0%", 0, true) : null; })(),
+        fila("sin", "Sin anuncio guardado", "", A.sin.ventas, A.sin.leads, "", A.sin.bs, true))),
+      e("div", { style: { marginTop: 10, fontSize: ".7rem", color: "var(--faint)", lineHeight: 1.5 } },
+        "Cierre = de cada 100 leads que entraron este mes por ese anuncio, cuántos compraron este mes. Las ventas también cuentan clientes que escribieron en meses anteriores. Es lo que está en Kommo con «Fecha contrato»: una venta que no pasó por Kommo no aparece acá.")));
+}
 function ViewResumen() {
   const G = D.global;
   const topV = D.team.reduce((a, b) => b.cierres > a.cierres ? b : a, D.team[0]);
@@ -4837,7 +4883,7 @@ function ViewResumen() {
     style: {
       marginTop: 6
     }
-  }, /*#__PURE__*/React.createElement(TeamTable, null))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(SectionHead, {
+  }, /*#__PURE__*/React.createElement(TeamTable, null))), /*#__PURE__*/React.createElement(AnunciosCard, null), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(SectionHead, {
     eb: "Productos",
     h3: "Productos vendidos — " + D.month + " " + D.year,
     p: "Unidades registradas en la pesta\xF1a Productos de Kommo, solo de los cierres del mes. Clic en un producto para ver qui\xE9n lo vendi\xF3."

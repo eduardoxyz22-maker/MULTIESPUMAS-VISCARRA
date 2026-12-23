@@ -64,6 +64,15 @@ cualquier cosa, el panel debe seguir mostrando "Juan Pablo".
 **Bs (Boliviano).** `PANEL_CURRENCY=Bs`. El template ya rotula "Bs". Si la cuenta cambia
 de moneda, ajustar `PANEL_CURRENCY` (y las etiquetas estáticas del template).
 
+## 📣 De qué anuncio vienen los leads y las ventas (23/12/2026)
+
+Dueño: *«para que el panel refleje de dónde vienen las compras o qué anuncio»* y, con el enlace de este dashboard, *«yo hablaba verlo acá también»*.
+Tarjeta «¿De qué anuncio vienen las ventas?» en el Resumen (`AnunciosCard`, `D.anuncios` ← `build_anuncios`): leads, ventas, cierre y Bs por anuncio.
+- ⚠️ Manda el **número** del anuncio (campo de sistema `META_AD_ID`), no el texto «Anuncio Origen» del flujo de Kommo (tenía dos nombres cambiados). El
+  nombre sale de `ANUNCIOS` (Meta Ads); la MISMA lista está en `ANV_NOMBRES` de `pedidos.html` (repo MULTIESPUMAS): un anuncio nuevo va en las dos.
+- Las ventas son las del dashboard (`won`). Sin anuncio en su lead, vale el de otro lead del mismo contacto, solo si entró antes de la venta.
+- Kommo guarda el número desde la semana del 02/11/2026. Página PÚBLICA: nunca un cliente. `python3 tests/test_anuncios.py` (10).
+
 ## Para actualizar manualmente
 
 GitHub → Actions → **Generar Panel Viscarra** → **Run workflow** (month/year vacíos = mes
