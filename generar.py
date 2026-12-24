@@ -45,6 +45,7 @@ CANAL_FIELD_ID = int(os.environ.get("KOMMO_CANAL_FIELD_ID") or "805818")  # camp
 SUC_FIELD_ID   = int(os.environ.get("KOMMO_SUC_FIELD_ID")  or "641860")   # campo select "Sucursal"
 BRAND          = (os.environ.get("PANEL_BRAND") or "MULTIESPUMAS - SUEÑA").strip()
 CURRENCY       = (os.environ.get("PANEL_CURRENCY") or "Bs").strip()       # la cuenta está en Bs (Boliviano)
+_FALLAS   = []   # (24/12) lecturas esenciales de Kommo que fallaron: con una sola, no se publica
 _DIAG     = []   # mensajes de diagnóstico que se incrustan en index.html
 
 HERE          = os.path.dirname(os.path.abspath(__file__))
@@ -127,6 +128,9 @@ def api_get(path, params=None, _retry=0):
         if e.code == 429 and _retry < 4:           # rate limit → espera y reintenta
             time.sleep(2 ** _retry * 3)
             return api_get(path, params, _retry + 1)
+        if e.code >= 500 and _retry < 2:           # Kommo caído un momento
+            time.sleep(5 * (_retry + 1))
+            return api_get(path, params, _retry + 1)
         if e.code == 204:
             return {}
         try:
@@ -141,7 +145,16 @@ def api_get(path, params=None, _retry=0):
             return api_get(path, params, _retry + 1)
         raise
 
-def fetch_paginated(path, base_params, key, max_pages=500, sleep=0.18):
+def _pagina_rara(data, key):
+    if not data:                                    # 204: no hay nada (o no hay más)
+        return False
+    if not isinstance(data, dict) or not isinstance((data.get("_embedded") or {}).get(key), list):
+        return True
+    return not data["_embedded"][key] and "next" in (data.get("_links", {}) or {})
+
+def fetch_paginated(path, base_params, key, max_pages=500, sleep=0.18, esencial=True):
+    """(24/12, Jarvis K41) Una lectura `esencial` que falla o queda incompleta va a `_FALLAS` y el panel NO se publica: queda el anterior, completo.
+    `esencial=False` = lo que puede faltar sin mentir (teléfonos para duplicados, nombres de productos, campos)."""
     out, page = [], 1
     while page <= max_pages:
         p = dict(base_params); p["page"] = page; p.setdefault("limit", 250)
@@ -149,7 +162,19 @@ def fetch_paginated(path, base_params, key, max_pages=500, sleep=0.18):
             data = api_get(path, p)
         except Exception as e:
             print(f"   ⚠ {path} pág {page}: {e}", file=sys.stderr)
+            (_FALLAS if esencial else _DIAG).append(f"{path} pág {page}: {type(e).__name__}: {str(e)[:160]}")
             break
+        # (24/12, Jarvis K41) una página que no trae la lista, o vacía pero que anuncia otra, NO es el final: se pide de nuevo y, si sigue igual,
+        # la lectura está incompleta (antes se publicaba con ventas de menos, sin ningún aviso).
+        if _pagina_rara(data, key):
+            time.sleep(2)
+            try:
+                data = api_get(path, p)
+            except Exception:
+                data = {"_embedded": None}
+            if _pagina_rara(data, key):
+                (_FALLAS if esencial else _DIAG).append(f"{path} pág {page}: Kommo contestó sin la lista de «{key}» (lectura incompleta, {len(out)} filas)")
+                break
         batch = (data.get("_embedded", {}) or {}).get(key, [])
         if not batch:
             break
@@ -529,7 +554,7 @@ def build_products(won, user_map):
                 a["byV"][nm] += q
     names = {}
     for cid in cat_ids:
-        for el in fetch_paginated(f"/catalogs/{cid}/elements", {}, "elements", max_pages=20):
+        for el in fetch_paginated(f"/catalogs/{cid}/elements", {}, "elements", max_pages=20, esencial=False):
             names[el.get("id")] = el.get("name", "")
     items = sorted(
         [{"name": names.get(eid) or f"Producto #{eid}", "qty": a["qty"],
@@ -1563,7 +1588,7 @@ def write_outputs(pd):
 # ─────────────────────────────────────────────────────────────────────────────
 def kommo_selftest():
     """Prueba directa de credenciales: /account dice si el token sirve."""
-    _DIAG.append(f"subdominio={SUBDOMAIN} · token_len={len(TOKEN)} · token_prefix={TOKEN[:6] if TOKEN else '(vacio)'}")
+    _DIAG.append(f"subdominio={SUBDOMAIN} · token_len={len(TOKEN)} ")
     try:
         acc = api_get("/account")
         _DIAG.append(f"/account OK -> id={acc.get('id')} name={acc.get('name')}")
@@ -1737,7 +1762,7 @@ def main():
     try:
         raw_contacts = fetch_paginated("/contacts", {
             "filter[created_at][from]": int(m_start.timestamp()),
-            "filter[created_at][to]":   int(m_end.timestamp())}, "contacts")
+            "filter[created_at][to]":   int(m_end.timestamp())}, "contacts", esencial=False)
         for c in raw_contacts:
             cid = c.get("id")
             if not cid:
@@ -1758,6 +1783,15 @@ def main():
         print(f"     → {len(contact_phone)} con teléfono")
     except Exception as e:
         print(f"     ⚠ no se pudieron leer contactos ({e}); duplicados quedará vacío")
+
+    # (24/12, Jarvis K41) Kommo no contestó entero: no se publica (queda el panel anterior, completo) y la corrida sale en rojo.
+    if not contract_field_id and not any("custom_fields" in x for x in _FALLAS):
+        _FALLAS.append("no encontré el campo «Fecha contrato»: sin él no cuenta ninguna venta")
+    if _FALLAS:
+        print("✗ Kommo no contestó entero: NO se publica este panel (el publicado queda como estaba, con su último dato bueno).", file=sys.stderr)
+        for x in _FALLAS[:20]:
+            print("   · " + x, file=sys.stderr)
+        sys.exit(1)
 
     print("  🧮 construyendo PANEL_DATA…")
     pd = build_panel_data(cur, prev, stage_map, user_map, events, source_field_id, contact_phone=contact_phone, won=won, won_prev=won_prev, pipe_by_name=pipe_by_name)
