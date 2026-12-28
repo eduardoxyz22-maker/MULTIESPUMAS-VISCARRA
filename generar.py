@@ -1646,11 +1646,17 @@ def main():
         _DIAG.append(f"campos_error={_e}")
 
     print("  ⚡ eventos del mes…")
+    # (28/12) el tope de 400 páginas cortaba diciembre SIN avisar: los primeros días del mes quedaban afuera del tiempo de respuesta y el seguimiento
+    _ev_max = int(os.environ.get("EVENTS_MAX_PAGES") or "2000")
     raw_ev = fetch_paginated("/events", {
         "filter[entity][]": "lead",
         "filter[created_at][from]": int(m_start.timestamp()),
         "filter[created_at][to]":   int(m_end.timestamp()),
-        "limit": 100}, "events", max_pages=int(os.environ.get("EVENTS_MAX_PAGES") or "400"), sleep=0.15)
+        "limit": 100}, "events", max_pages=_ev_max, sleep=0.15)
+    print(f"     → {len(raw_ev)} movimientos")
+    if len(raw_ev) >= _ev_max * 100:
+        print(f"  ⚠ /events llegó al tope de {_ev_max} páginas: el seguimiento del mes está incompleto", file=sys.stderr)
+        _DIAG.append(f"eventos_incompletos={len(raw_ev)}")
     events = {}
     _ev_tally = {}      # censo: tipo de evento → [humanos, bot] (queda en el DIAG para auditar)
     # Eventos que SÍ son seguimiento real de la vendedora hacia el lead.
